@@ -1,10 +1,10 @@
-/* standings.js — Season | This week standings + completed weekly records */
+/* standings.js — season and this-week tables, plus every completed week */
 (() => {
   'use strict';
-  const { $, el, plural, rankRows, messageRow } = NFL;
+  const { $, el, word, plural, listJoin, rankRows, messageRow } = NFL;
 
   /* ---------- tabs ---------- */
-  const tabs = [...document.querySelectorAll('.seg [role="tab"]')];
+  const tabs = [...document.querySelectorAll('.switch [role="tab"]')];
   function select(name, focus) {
     tabs.forEach(t => {
       const on = t.dataset.tab === name;
@@ -32,121 +32,100 @@
   select(location.hash === '#week' ? 'week' : 'season');
   window.addEventListener('hashchange', () => select(location.hash === '#week' ? 'week' : 'season'));
 
+  function row(p, rank, lead, cells) {
+    const tr = el('tr', null, lead ? 'is-lead' : '');
+    tr.append(el('td', rank, 'rank'));
+    const th = el('th'); th.scope = 'row'; th.append(el('span', p.player, 'tag')); tr.append(th);
+    cells.forEach(([value, cls]) => tr.append(el('td', value, cls)));
+    return tr;
+  }
+
   /* ---------- season ---------- */
   function renderSeason(rows) {
-    const body = $('season-body');
-    const sorted = [...rows].sort((a, b) => (+a.rank || 99) - (+b.rank || 99));
-    body.replaceChildren();
-    if (!sorted.length) return messageRow(body, 'Season standings appear after the first completed week.', 7);
-    // Correct picks behind whoever has the most.
-    const lead = Math.max(...sorted.map(p => +p.correct || 0));
-    sorted.forEach(p => {
-      const tr = el('tr', null, +p.rank === 1 ? 'is-leader' : '');
-      tr.append(el('td', p.rank, 'num rank'));
-      const th = el('th', p.player); th.scope = 'row'; tr.append(th);
-      tr.append(el('td', p.correct, 'num'));
-      tr.append(el('td', p.wrong, 'num'));
+    const body = $('season-body'), sub = $('standings-sub');
+    const { sorted, tops, next, lead, gap } = NFL.seasonRace(rows);
+    if (!sorted.length) {
+      sub.textContent = 'The table fills in after the first final game.';
+      return messageRow(body, 'No results yet.', 7);
+    }
+    if (tops.length) {
+      const names = tops.map(p => p.player), chase = next.map(p => p.player);
+      sub.textContent = (names.length > 3 ? `${names.length} players lead` : `${listJoin(names)} ${names.length > 1 ? 'lead' : 'leads'}`) +
+        ` with ${lead} right.` + (chase.length && chase.length < 4 && gap
+        ? ` ${listJoin(chase)} ${chase.length > 1 ? 'are' : 'is'} ${word(gap)} back.` : '');
+    }
+    // Equal records share a rank.
+    body.replaceChildren(...rankRows(sorted, p => `${p.correct}-${p.wrong}`).map(p => {
       const back = lead - (+p.correct || 0);
-      tr.append(el('td', back ? String(back) : '—', 'num'));
-      tr.append(el('td', `${p.win_pct}%`, 'num'));
-      tr.append(el('td', p.weekly_wins, 'num'));
-      body.append(tr);
-    });
-    $('season-sub').textContent = "Completed games · live from the league tracker's season standings.";
+      return row(p, p._rank, p._rank === 1 && lead > 0, [[p.correct], [p.wrong], [back ? String(back) : '–'],
+        [`${p.win_pct}%`, 'wide'], [p.weekly_wins]]);
+    }));
   }
 
   /* ---------- this week ---------- */
   function renderWeek(rows, meta) {
-    const body = $('weekly-body');
-    const sub = $('weekly-sub');
-    const banner = $('weekly-winner');
-    const total = +meta.games_total || 0, fin = +meta.games_final || 0;
-    const scored = +meta.games_scored || 0;
-    body.replaceChildren();
-    banner.replaceChildren();
+    const body = $('weekly-body'), sub = $('weekly-sub'), banner = $('weekly-winner');
+    const total = +meta.games_total || 0, fin = +meta.games_final || 0, scored = +meta.games_scored || 0;
+    banner.hidden = true;
     if (!scored) {
-      messageRow(body, 'No fully-picked final games yet — standings appear as each matchup fills up and completes.', 6);
-      sub.textContent = `Week ${meta.week} — ` + (fin ? 'waiting for scored results.' : 'waiting for game results.');
+      messageRow(body, `No Week ${meta.week} games are final yet.`, 6);
+      sub.textContent = '';
       return;
     }
     const sorted = rankRows([...rows].sort((a, b) =>
       (+b.correct || 0) - (+a.correct || 0) || (+a.wrong || 0) - (+b.wrong || 0)),
       p => `${p.correct}-${p.wrong}`);
-    sorted.forEach(p => {
-      const tr = el('tr', null, p._rank === 1 ? 'is-leader' : '');
-      tr.append(el('td', p._rank, 'num rank'));
-      const th = el('th', p.player); th.scope = 'row'; tr.append(th);
-      tr.append(el('td', p.correct, 'num'));
-      tr.append(el('td', p.wrong, 'num'));
-      tr.append(el('td', p.no_pick, 'num'));
-      tr.append(el('td', (+p.scored || 0) ? `${p.win_pct}%` : '—', 'num'));
-      body.append(tr);
-    });
-    sub.textContent = total && fin === total
-      ? `Week ${meta.week} — final · all ${total} games final. NFL ties are pushes. Equal records are tied.`
-      : `Week ${meta.week} — counting ${scored} of ${plural(total, 'game')} (fully picked & final). Equal records are tied.`;
-    if (total && fin === total && sorted.length) {
+    body.replaceChildren(...sorted.map(p => row(p, p._rank, p._rank === 1, [[p.correct], [p.wrong], [p.no_pick],
+      [(+p.scored || 0) ? `${p.win_pct}%` : '–', 'wide']])));
+    const done = total && fin === total;
+    sub.textContent = done ? `Week ${meta.week} is final. All ${total} games are counted.`
+      : `Week ${meta.week}, counting ${scored} of ${plural(total, 'game')}. Equal records are tied.`;
+    if (done) {
       const top = +sorted[0].correct || 0;
       const winners = sorted.filter(p => (+p.correct || 0) === top).map(p => p.player);
-      banner.append(el('strong', `🏆 Weekly winner${winners.length > 1 ? 's' : ''}: `));
-      banner.append(document.createTextNode(`${winners.join(' & ')} (${top}-${sorted[0].wrong})`));
+      banner.hidden = false;
+      banner.replaceChildren(el('strong', `${listJoin(winners)} ${winners.length > 1 ? 'share' : 'wins'} Week ${meta.week}`),
+        document.createTextNode(` at ${top}–${sorted[0].wrong}.`));
     }
   }
 
-  /* ---------- completed weekly records (automatic, from the archive) ---------- */
+  /* ---------- completed weeks (from the archive) ---------- */
   function renderCompleted(history, seasonRows) {
-    const details = $('completed-weekly');
-    const summary = $('completed-weekly-summary');
-    const head = $('completed-weekly-head');
-    const body = $('completed-weekly-body');
-    const note = $('completed-weekly-note');
+    const head = $('weeks-head'), body = $('weeks-body'), sub = $('weeks-sub');
     const weeks = history && Array.isArray(history.weeks)
-      ? history.weeks.slice().sort((a, b) => (+a.week || 0) - (+b.week || 0)) : [];
+      ? history.weeks.slice().sort((a, b) => (+b.week || 0) - (+a.week || 0)) : [];   // newest first
     if (!weeks.length) {
-      summary.firstElementChild.textContent = 'Completed weekly records';
-      messageRow(body, history ? 'No completed weeks archived yet.' : 'Weekly records are temporarily unavailable.', 2);
+      sub.textContent = history ? 'Completed weeks appear here.' : 'Completed weeks aren’t loading right now.';
+      messageRow(body, history ? 'No completed weeks yet.' : 'Unavailable right now.', 1);
       return;
     }
-    const lastWeek = +weeks[weeks.length - 1].week || 0;
-    summary.firstElementChild.textContent = 'Completed weekly records';
-    summary.querySelector('small').textContent = `Weeks 1–${lastWeek}`;
+    const ties = weeks.some(w => Object.values(w.records || {}).some(r => +r.push));
+    sub.textContent = `Right–wrong, newest week first. Yellow marks each week’s best.${ties ? ' T means a game ended in a tie.' : ''}`;
 
-    head.replaceChildren();
-    ['Rank', 'Player'].forEach(text => { const th = el('th', text); th.scope = 'col'; head.append(th); });
-    weeks.forEach(w => { const th = el('th', `Wk ${w.week}`); th.scope = 'col'; th.title = `Week ${w.week}`; head.append(th); });
+    head.replaceChildren(el('th', 'Player'), ...weeks.map(w => el('th', `Wk ${w.week}`)));
+    [...head.children].forEach(th => { th.scope = 'col'; });
+    head.closest('table').classList.add('sticky-first');
 
-    const currentRank = new Map((seasonRows || []).map(r => [String(r.player || ''), +r.rank || 99]));
-    const players = new Set();
-    weeks.forEach(w => Object.keys(w.records || {}).forEach(p => players.add(p)));
-    const ordered = [...players].sort((a, b) =>
-      (currentRank.get(a) || 99) - (currentRank.get(b) || 99) || a.localeCompare(b));
-
-    // Highlight each week's best record (shared wins count for all tied).
+    const order = new Map(NFL.seasonRace(seasonRows || []).sorted.map((r, i) => [String(r.player || ''), i]));
+    const at = p => order.has(p) ? order.get(p) : 99;
+    const players = [...new Set(weeks.flatMap(w => Object.keys(w.records || {})))]
+      .sort((a, b) => at(a) - at(b) || a.localeCompare(b));
+    // Shared wins count for everyone who tied.
     const best = weeks.map(w => Math.max(0, ...Object.values(w.records || {}).map(r => +r.correct || 0)));
 
-    body.replaceChildren();
-    ordered.forEach(player => {
+    body.replaceChildren(...players.map(player => {
       const tr = el('tr');
-      tr.append(el('td', currentRank.get(player) || '', 'num rank'));
       const th = el('th', player); th.scope = 'row'; tr.append(th);
       weeks.forEach((w, i) => {
         const rec = (w.records || {})[player];
-        if (!rec) { tr.append(el('td', '—', 'num')); return; }
-        let value = `${+rec.correct || 0}-${+rec.wrong || 0}`;
-        if (+rec.push) value += ` (${rec.push}P)`;
-        const td = el('td', value, 'num' + ((+rec.correct || 0) === best[i] ? ' is-week-best' : ''));
-        if (+rec.push) td.title = `${plural(+rec.push, 'push', 'pushes')}`;
+        const top = rec && (+rec.correct || 0) === best[i];
+        const td = el('td', null, top ? 'is-best' : '');
+        td.append(el('span', rec ? `${+rec.correct || 0}–${+rec.wrong || 0}${+rec.push ? ` ${+rec.push}T` : ''}` : '–'));
+        if (top) td.append(el('span', ' best', 'sr-only'));
         tr.append(td);
       });
-      body.append(tr);
-    });
-    note.textContent = `Automatically archived through Week ${lastWeek}. Records show correct–wrong; ` +
-      'highlighted cells are that week’s best record. (P) = NFL tie pushes, which count as neither correct nor wrong.';
-    if (details && !details.dataset.bound) {
-      details.dataset.bound = '1';
-      if (NFL.pref.get('records-open') === '1') details.open = true;
-      details.addEventListener('toggle', () => NFL.pref.set('records-open', details.open ? '1' : '0'));
-    }
+      return tr;
+    }));
   }
 
   NFL.start({
@@ -157,9 +136,10 @@
       renderCompleted(d.history, d.season);
     },
     renderError() {
-      messageRow($('season-body'), 'Live data unavailable. Please try again shortly.', 7);
-      messageRow($('weekly-body'), 'Live data unavailable. Please try again shortly.', 6);
-      messageRow($('completed-weekly-body'), 'Weekly records are temporarily unavailable.', 2);
+      $('standings-sub').textContent = 'Live data isn’t loading right now. Trying again shortly.';
+      messageRow($('season-body'), 'Unavailable right now.', 7);
+      messageRow($('weekly-body'), 'Unavailable right now.', 6);
+      messageRow($('weeks-body'), 'Unavailable right now.', 1);
     }
   });
 })();

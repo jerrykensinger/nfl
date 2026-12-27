@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NFL Picks League</title>
-  <meta name="description" content="Our NFL picks league right now: leaders, week status, and pick submissions.">
-  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="The season race, this week’s picks and live scores for our NFL picks league.">
+  <meta name="theme-color" content="#114a2d" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b2d1c" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="website">
   <meta property="og:title" content="NFL Picks League">
-  <meta property="og:description" content="Our NFL picks league right now: leaders, week status, and pick submissions.">
+  <meta property="og:description" content="The season race, this week’s picks and live scores for our NFL picks league.">
   <meta property="og:url" content="https://nfl.jerrykensinger.com/">
   <meta property="og:image" content="https://jerrykensinger.com/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -18,8 +18,8 @@
   <link rel="apple-touch-icon" href="https://jerrykensinger.com/apple-touch-icon.png">
   <link rel="manifest" href="https://jerrykensinger.com/site.webmanifest">
   <script>try{var t=localStorage.getItem('jk-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}catch(e){}</script>
-  <link rel="stylesheet" href="https://jerrykensinger.com/style.css">
-  <link rel="stylesheet" href="/assets/league.css?v=20261024-app">
+  <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/league.css?v=20261227-field">
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-EJ8CPRPSRB"></script>
   <script>
@@ -32,50 +32,59 @@
 <body data-page="home">
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <header class="league-topbar">
-    <a class="league-brand" href="/"><span aria-hidden="true">🏈</span> NFL Picks League</a>
-    <nav class="league-nav" aria-label="League pages">
-      <a href="/" aria-current="page"><span class="nav-ico" aria-hidden="true">⌂</span><span>Home</span></a>
-      <a href="/games/"><span class="nav-ico" aria-hidden="true">🏈</span><span>Games</span></a>
-      <a href="/standings/"><span class="nav-ico" aria-hidden="true">🏆</span><span>Standings</span></a>
-      <a href="/history/"><span class="nav-ico" aria-hidden="true">📊</span><span>History</span></a>
-    </nav>
-    <button class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme">
-      <span class="theme-icon" aria-hidden="true">◐</span>
-    </button>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="/">NFL Picks League</a>
+      <nav class="mainnav" aria-label="League pages">
+        <a href="/" aria-current="page">Home</a>
+        <a href="/games/">Games</a>
+        <a href="/standings/">Standings</a>
+        <a href="/history/">History</a>
+      </nav>
+      <button class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"></path></svg>
+      </button>
+    </div>
   </header>
 
-  <main id="main" class="league section">
-    <p class="eyebrow" id="league-eyebrow">NFL Picks League</p>
-    <div class="league-title"><div><h1>The league scoreboard.</h1><p>Weekly results, season standings, and the race to the top.</p></div><span class="league-badge" id="league-badge">Loading results…</span></div>
-    <p class="league-updated" id="league-updated">Loading live league data…</p>
-    <div class="league-cards" aria-live="polite">
-      <article id="card-season-leader"><span>Season leader</span><h2>Loading…</h2><p>Checking season standings.</p></article>
-      <article id="card-week-leaders"><span>Week leader</span><h2>Loading…</h2><p>Checking weekly results.</p></article>
-      <article id="card-pending"><span>Week status</span><h2>Loading…</h2><p>Checking the current schedule.</p></article>
+  <main id="main">
+    <div class="band">
+      <div class="wrap band-in">
+        <h1 id="race-title">The season race</h1>
+        <p class="band-sub" id="race-sub">Loading the standings…</p>
+      </div>
     </div>
-    <section class="picks-card" aria-labelledby="picks-label">
-      <div class="picks-head"><span id="picks-label">Picks</span><strong id="picks-count">Checking…</strong></div>
-      <div class="progress" id="picks-bar" role="progressbar" aria-labelledby="picks-label" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><span></span></div>
-      <p id="picks-detail">Counts update automatically. Individual team picks are never shown here.</p>
+    <section class="field" aria-label="Season race by correct picks">
+      <div class="wrap">
+        <div class="field-yards" id="field-yards" aria-hidden="true"></div>
+        <ol class="lanes" id="lanes"><li class="lanes-wait">Loading the race…</li></ol>
+      </div>
     </section>
-    <section id="live-standings" aria-labelledby="live-title" hidden>
-      <h2 id="live-title">Live standings</h2>
-      <p id="live-sub">Updates as this week’s games go final.</p>
-      <div class="panel"><div class="league-scroll"><table><caption class="sr-only">This week’s live standings</caption><thead><tr><th scope="col"><span class="lbl-long">Rank</span><span class="lbl-short" aria-hidden="true">#</span></th><th scope="col">Player</th><th scope="col" class="num"><span class="lbl-long">Correct</span><span class="lbl-short" aria-hidden="true">✓</span></th><th scope="col" class="num"><span class="lbl-long">Wrong</span><span class="lbl-short" aria-hidden="true">✕</span></th><th scope="col" class="num"><span class="lbl-long">Behind leader</span><span class="lbl-short" aria-hidden="true">Back</span></th></tr></thead><tbody id="live-body"></tbody></table></div></div>
-      <p class="legend mobile-legend">✓ correct · ✕ wrong · Back = correct picks behind the leader</p>
-    </section>
-    <nav class="league-links" aria-label="Jump to">
-      <a class="league-link primary" href="/games/"><span class="ico" aria-hidden="true">🏈</span><span><strong id="link-games-title">View this week’s games</strong><small id="link-games-sub">Scores, revealed picks &amp; league consensus</small></span><span class="chev" aria-hidden="true">›</span></a>
-      <a class="league-link" href="/standings/"><span class="ico" aria-hidden="true">🏆</span><span><strong>View standings</strong><small>Season race &amp; this week</small></span><span class="chev" aria-hidden="true">›</span></a>
-      <a class="league-link" href="/history/"><span class="ico" aria-hidden="true">📊</span><span><strong>League history</strong><small>Champions, records &amp; stunners</small></span><span class="chev" aria-hidden="true">›</span></a>
-    </nav>
-    <p class="league-note">Pick counts, results, and standings refresh automatically every five minutes. Player nicknames are used throughout.</p>
+    <div class="wrap body">
+      <p class="flag" id="still-picking" hidden></p>
+      <div class="split" id="home-split">
+        <section aria-labelledby="week-title">
+          <h2 id="week-title">This week, pick by pick</h2>
+          <p class="sub" id="week-sub" hidden></p>
+          <div class="scroll" tabindex="0" role="region" aria-labelledby="week-title"><table class="picks-table" id="week-table"><caption class="sr-only">Right and wrong picks for each finished game</caption><thead><tr id="week-head"><th scope="col">Player</th></tr></thead><tbody id="week-body"><tr><td>Loading…</td></tr></tbody></table></div>
+          <p class="more"><a href="/games/">See who had who</a></p>
+        </section>
+        <section aria-labelledby="now-title">
+          <h2 id="now-title">Games</h2>
+          <div class="score-cols" id="now-list"></div>
+          <div id="later" hidden>
+            <h3 id="later-title">Still to come</h3>
+            <div class="score-cols" id="later-list"></div>
+          </div>
+          <div class="callout" id="callout" hidden><p class="callout-title"></p><p class="callout-text"></p></div>
+        </section>
+      </div>
+      <p class="updated" id="league-updated">Loading live league data…</p>
+    </div>
   </main>
 
-  <noscript><p class="league-note section">Enable JavaScript to see current picks, results, and standings.</p></noscript>
-  <script src="https://jerrykensinger.com/script.js"></script>
-  <script src="/assets/league-core.js?v=20261024-app"></script>
-  <script src="/assets/home.js?v=20261025-leaders"></script>
+  <noscript><p class="wrap note">Turn on JavaScript to see picks, results and standings.</p></noscript>
+  <script src="/assets/league-core.js?v=20261227-field"></script>
+  <script src="/assets/home.js?v=20261227-field"></script>
 </body>
 </html>

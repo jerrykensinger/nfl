@@ -8,10 +8,13 @@
  *     updated automatically by that repo's "Archive NFL weekly records"
  *     workflow; nfl-legacy-YYYY.json hold verified past seasons)
  *
- * Reveal rules are enforced by the feed itself: it leaves a game's pick
- * cells blank until every active player has picked that matchup or its
- * kickoff has passed. Pages render only what the feed publishes and never
- * infer hidden picks.
+ *   - ESPN's public scoreboard, for live scores, clocks and kickoff times.
+ *     It is optional: if it can't be reached, pages fall back to the feed.
+ *
+ * Reveal rule (league rule since Dec 12, 2026): a game's picks show only
+ * after the game is officially final. The feed leaves pick cells blank until
+ * then, and gameView() checks again, so an unfinished game's picks are never
+ * drawn even if the feed publishes them early.
  *
  * Each page loads this file plus one page module that calls
  * NFL.start({ needs, render }).
@@ -21,6 +24,8 @@
 
   const FEED_ID = '18BN00MtCX4iSMBtkPdbS2LVBOE3BnMdppQnPQY1fUJM';
   const REFRESH_MS = 5 * 60 * 1000;
+  const SCORES_MS = 60 * 1000;      // while games are on
+  const REGULAR_WEEKS = 18;
   // Archived data files live on the main site (its workflow commits there).
   const SITE = 'https://jerrykensinger.com/';
   const LEGACY_YEARS = [2023, 2024, 2025];
@@ -63,6 +68,10 @@
     return e;
   }
 
+  // Small numbers read as words in headlines and sentences.
+  const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const word = n => WORDS[n] || String(n);
+  const Word = n => { const w = word(n); return w.charAt(0).toUpperCase() + w.slice(1); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
   const listJoin = items => items.length < 2 ? items.join('')
     : items.length === 2 ? `${items[0]} and ${items[1]}`
@@ -125,6 +134,14 @@
     if (isNaN(d)) return '';
     return d.toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET';
   }
+  const ET = { timeZone: 'America/New_York' };
+  const fmtClock = d => d.toLocaleTimeString('en-US', { ...ET, hour: 'numeric', minute: '2-digit' });
+  function kickoffDay(iso) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d)) return '';
+    const day = x => x.toLocaleDateString('en-US', ET);
+    return day(d) === day(new Date()) ? 'Today' : d.toLocaleDateString('en-US', { ...ET, weekday: 'short' });
+  }
   // "2026-10-24 10:43 AM ET" -> "10:43 AM ET" (date kept when not today).
   function fmtUpdated(generatedEt, generatedUtc) {
     const d = new Date(generatedUtc);
@@ -174,40 +191,133 @@
     };
   }
 
-  // Shared view of one game, used by the cards and the grid.
-  function gameView(g, players) {
-    const final = g.state === 'final';
-    const live = g.state === 'in_progress';
-    const hasScores = g.away_score !== '' && g.home_score !== '';
-    const tie = final && (String(g.winner).toUpperCase() === 'TIE' ||
-      (!g.winner && hasScores && +g.away_score === +g.home_score));
+  /* ---------- live scores (ESPN public scoreboard) ---------- */
+  const gameKey = (away, home) => `${abbr(String(away).trim())}@${abbr(String(home).trim())}`;
+
+  // League weeks 1-18 are the regular season; 19-22 are the playoff rounds
+  // (ESPN's postseason week 4 is the Pro Bowl, so the Super Bowl is week 5).
+  function scoreboardUrl(week) {
+    const w = +week;
+    const q = w <= REGULAR_WEEKS ? `seasontype=2&week=${w}` : `seasontype=3&week=${{ 19: 1, 20: 2, 21: 3, 22: 5 }[w] || 1}`;
+    return `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?${q}`;
+  }
+
+  async function liveScores(week) {
+    const res = await fetch(scoreboardUrl(week), { cache: 'no-store', signal: timeout(10000) });
+    if (!res.ok) throw new Error('scores ' + res.status);
+    const data = await res.json();
+    const games = {};
+    (data.events || []).forEach(e => {
+      const teams = ((e.competitions || [])[0] || {}).competitors || [];
+      const side = s => teams.find(t => t.homeAway === s);
+      const away = side('away'), home = side('home');
+      const type = (e.status && e.status.type) || {};
+      if (!away || !home) return;
+      const clock = /^(\d+:\d+) - (.+)$/.exec(type.shortDetail || '');
+      games[gameKey(away.team.displayName, home.team.displayName)] = {
+        kickoff: e.date,
+        state: type.state,                    // pre | in | post
+        completed: type.completed === true,
+        off: /POSTPONED|CANCELED|SUSPENDED/.test(type.name || '') ? (type.description || 'Postponed') : '',
+        detail: clock ? `${clock[2]} ${clock[1]}` : (type.shortDetail || ''),
+        away_score: String(away.score ?? ''), home_score: String(home.score ?? '')
+      };
+    });
+    return games;
+  }
+
+  /* ---------- one game, feed and live scores combined ---------- */
+  function gameView(g, players, live) {
+    const e = (live || {})[gameKey(g.away, g.home)];
+    const feedFinal = g.state === 'final';
+    const final = feedFinal || Boolean(e && e.completed);
+    const isLive = !final && (e ? e.state === 'in' : g.state === 'in_progress');
+    const useEspn = e && !feedFinal && e.state !== 'pre';
+    const away_score = useEspn ? e.away_score : g.away_score;
+    const home_score = useEspn ? e.home_score : g.home_score;
+    const hasScores = away_score !== '' && home_score !== '';
+    const level = hasScores && +away_score === +home_score;
+    const tie = final && (String(g.winner).toUpperCase() === 'TIE' || (!g.winner && level));
+    let winner = tie ? '' : g.winner;
+    if (final && !tie && !winner && hasScores) winner = +away_score > +home_score ? g.away : g.home;
     const picks = players.map(p => ({
       player: p,
-      pick: String(g[`${p}_pick`] || '').trim(),
-      result: String(g[`${p}_result`] || '').trim().toLowerCase()
+      pick: final ? String(g[`${p}_pick`] || '').trim() : '',
+      result: final ? String(g[`${p}_result`] || '').trim().toLowerCase() : ''
     }));
-    // A game is revealed exactly when the feed publishes its pick cells.
-    const revealed = picks.some(p => p.pick);
-    return { ...g, final, live, tie, picks, revealed,
+    const revealed = final && picks.some(p => p.pick);
+    return { ...g, away_score, home_score, winner, final, live: isLive, tie, picks, revealed,
+      kickoff_et: g.kickoff_et || (e && e.kickoff) || '',
+      clock: isLive ? ((e && e.detail) || 'Live') : '',
+      off: !final && !isLive && e ? e.off : '',
       nPicked: +g.n_picked || 0, nPlayers: players.length };
   }
 
+  const kick = v => { const t = Date.parse(v.kickoff_et); return isNaN(t) ? Infinity : t; };
+  function groupGames(d) {
+    const views = d.gameRows.map(g => gameView(g, d.players, d.live));
+    const byKick = (a, b) => (kick(a) === kick(b) ? 0 : kick(a) - kick(b)) || +a.game - +b.game;
+    return {
+      all: views,
+      live: views.filter(v => v.live).sort(byKick),
+      later: views.filter(v => !v.live && !v.final).sort(byKick),
+      final: views.filter(v => v.final).sort((a, b) => byKick(b, a))   // newest first
+    };
+  }
+
+  // One line of the "On now" and "Still to come" lists.
+  function gameRow(v, href) {
+    const row = el(href ? 'a' : 'div', null, 'score-row');
+    if (href) row.href = href;
+    const lead = v.live ? +v.away_score - +v.home_score : 0;
+    row.append(el('span', city(v.away), 'score-team' + (lead > 0 ? ' is-ahead' : '')));
+    const mid = el('span', null, 'score-mid');
+    if (v.live) mid.append(el('b', `${v.away_score}–${v.home_score}`), el('small', v.clock));
+    else if (v.off) mid.append(el('b', '–'), el('small', v.off));
+    else if (v.kickoff_et) mid.append(el('b', fmtClock(new Date(v.kickoff_et))), el('small', kickoffDay(v.kickoff_et)));
+    else mid.append(el('b', '–'), el('small', 'Time not set'));
+    if (!v.live && v.nPicked < v.nPlayers) mid.append(el('small', `${v.nPicked} of ${v.nPlayers} picked`, 'score-need'));
+    row.append(mid, el('span', city(v.home), 'score-team is-home' + (lead < 0 ? ' is-ahead' : '')));
+    return row;
+  }
+
+  // Who leads the season, and who is next. Ties are found by record.
+  function seasonRace(rows) {
+    const sorted = [...rows].sort((a, b) => (+b.correct || 0) - (+a.correct || 0) ||
+      (+a.wrong || 0) - (+b.wrong || 0) || (+a.rank || 99) - (+b.rank || 99));
+    if (!sorted.length || !(+sorted[0].correct > 0)) return { sorted, tops: [], next: [], gap: 0, lead: 0 };
+    const lead = +sorted[0].correct;
+    const tops = sorted.filter(p => +p.correct === lead && +p.wrong === +sorted[0].wrong);
+    const chase = sorted.slice(tops.length);
+    const next = chase.filter(p => +p.correct === +chase[0].correct);
+    return { sorted, tops, next, lead, gap: chase.length ? lead - +chase[0].correct : 0 };
+  }
+
   /* ---------- page lifecycle ---------- */
-  const state = { last: null, refreshing: false };
+  const state = { last: null, refreshing: false, live: {}, liveAt: 0, liveSig: '{}' };
 
   function setUpdated(text) { const u = $('league-updated'); if (u) u.textContent = text; }
 
   function renderShared(data) {
     const meta = data.meta;
     if (!meta) return;
-    const week = meta.week;
-    document.querySelectorAll('[data-week]').forEach(n => { n.textContent = `Week ${week}`; });
-    const eyebrow = $('league-eyebrow');
-    if (eyebrow) eyebrow.textContent = `NFL Picks League · Week ${week}`;
-    const badge = $('league-badge');
-    const total = +meta.games_total || 0, fin = +meta.games_final || 0;
-    if (badge) badge.textContent = total ? `${fin} of ${total} games final` : 'Season not started';
-    setUpdated(`Live data · updated ${fmtUpdated(meta.generated_et, meta.generated_utc)} · refreshes automatically`);
+    document.querySelectorAll('[data-week]').forEach(n => { n.textContent = `Week ${meta.week}`; });
+    renderUpdated(meta);
+  }
+  // Two sources, two times: the feed can be older than the live scores.
+  function renderUpdated(meta) {
+    const feed = `Picks and standings updated ${fmtUpdated(meta.generated_et, meta.generated_utc)}`;
+    setUpdated(state.liveAt ? `${feed}. Scores from ESPN, ${fmtClock(new Date(state.liveAt))} ET.` : `${feed}.`);
+  }
+
+  async function loadScores(week) {
+    const live = await liveScores(week);
+    state.live = live;
+    state.liveAt = Date.now();
+    const sig = JSON.stringify(live);
+    const changed = sig !== state.liveSig;
+    state.liveSig = sig;
+    return changed;
   }
 
   async function load(needs) {
@@ -224,7 +334,7 @@
     const keys = Object.keys(jobs);
     const values = await Promise.all(keys.map(k => jobs[k]));
     const raw = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
-    const data = { history: raw.history || null, legacy: raw.legacy || [] };
+    const data = { history: raw.history || null, legacy: raw.legacy || [], live: {} };
     if (needs.feed) {
       const sourceMeta = asObjects(raw.meta)[0] || {};
       if (!(+sourceMeta.week > 0) || !sourceMeta.generated_utc) throw new Error('Missing feed metadata');
@@ -233,6 +343,10 @@
         weekly: asObjects(raw.weekly),
         season: asObjects(raw.season)
       });
+      if (needs.scores) {
+        await loadScores(clean.meta.week).catch(() => { state.liveAt = 0; });
+        data.live = state.live;
+      }
     }
     return data;
   }
@@ -251,20 +365,31 @@
       } catch (err) {
         const m = state.last && state.last.meta;
         if (needs.feed) setUpdated(state.last
-          ? `Refresh unavailable · showing data updated ${m ? fmtUpdated(m.generated_et, m.generated_utc) : 'earlier'} · retrying automatically`
-          : 'Live data unavailable · retrying automatically. Reload to try again now.');
-        if (!state.last) {
-          const badge = $('league-badge');
-          if (badge) badge.textContent = 'Results unavailable';
-          if (renderError) renderError(err);
-        }
+          ? `Couldn’t refresh. Showing data from ${m ? fmtUpdated(m.generated_et, m.generated_utc) : 'earlier'}; trying again shortly.`
+          : 'Live data isn’t loading. Trying again shortly, or reload the page.');
+        if (!state.last && renderError) renderError(err);
       } finally {
         state.refreshing = false;
       }
     }
+    // Between feed refreshes, keep scores moving while games are on.
+    async function refreshScores() {
+      const d = state.last;
+      if (!d || state.refreshing || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      const active = groupGames(d);
+      if (!active.live.length && !active.later.some(v => kick(v) - now < 2 * SCORES_MS)) return;
+      try {
+        const changed = await loadScores(d.meta.week);
+        d.live = state.live;
+        if (changed && !state.refreshing) render(d);
+        renderUpdated(d.meta);
+      } catch (e) { /* the next feed refresh tries again */ }
+    }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);
     else refresh();
     setInterval(refresh, REFRESH_MS);
+    if (needs.scores) setInterval(refreshScores, SCORES_MS);
     // Catch up promptly when a phone brings the tab back to the foreground.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && state.last && Date.now() - (state.lastAt || 0) > 60000) refresh();
@@ -293,9 +418,26 @@
     td.colSpan = span; tr.append(td); body.replaceChildren(tr);
   }
 
+  /* ---------- light / dark button ---------- */
+  (() => {
+    const root = document.documentElement, button = document.querySelector('.theme-toggle');
+    if (!button) return;
+    const label = () => {
+      const text = root.dataset.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+      button.setAttribute('aria-label', text);
+      button.title = text;
+    };
+    label();
+    button.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('jk-theme', root.dataset.theme); } catch (e) { /* ignore */ }
+      label();
+    });
+  })();
+
   window.NFL = {
-    FEED_ID, SITE, ABBR, abbr, city, $, el, plural, listJoin, gviz, asObjects,
-    normalizeFeed, gameView, weeklyHistory, loadLegacyHistory, fmtKickoff,
+    FEED_ID, SITE, ABBR, REGULAR_WEEKS, abbr, city, $, el, word, Word, plural, listJoin, gviz, asObjects,
+    normalizeFeed, gameView, groupGames, gameRow, seasonRace, weeklyHistory, loadLegacyHistory, fmtKickoff,
     fmtKickoffLong, fmtUpdated, start, pref, rankRows, messageRow
   };
 })();

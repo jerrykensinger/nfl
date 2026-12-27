@@ -4,8 +4,9 @@
  * verified past seasons (nfl-legacy-YYYY.json). */
 (() => {
   'use strict';
-  const { $, el, messageRow } = NFL;
+  const { $, el, plural, listJoin, messageRow } = NFL;
   const CURRENT_YEAR = 2026;
+  const nick = name => String(name).split(' ').pop();
 
   function archiveSeasons(history, legacy) {
     const older = (legacy || []).filter(y => y && Array.isArray(y.verified_weeks))
@@ -54,13 +55,18 @@
 
   let view = { history: null, legacy: [] };
   function render(history, legacy) {
-    view = { history, legacy };
+    view = { ...view, history, legacy };
     const filter = $('history-year-filter');
     if (!filter.dataset.bound) {
       filter.dataset.bound = '1';
       const saved = NFL.pref.get('history-year');
       if (saved) filter.dataset.wanted = saved;
+      $('winners-more').addEventListener('click', () => {
+        view.allWinners = true;
+        render(view.history, view.legacy);
+      });
       filter.addEventListener('change', () => {
+        view.allWinners = false;
         NFL.pref.set('history-year', filter.value);
         render(view.history, view.legacy);
       });
@@ -91,16 +97,14 @@
 
     const stat = (index, value, detail) => {
       const box = $('history-kpis').children[index];
-      box.querySelector('strong').textContent = value;
-      let note = box.querySelector('small');
-      if (!note) { note = el('small'); box.append(note); }
-      note.textContent = detail;
+      box.querySelector('b').textContent = value;
+      box.querySelector('dd span').textContent = detail;
     };
-    stat(0, most ? leaders.join(' & ') : '—', most ? most + ' weekly wins' : 'No completed weeks');
-    stat(1, bestWin ? bestWin.correct + '–' + bestWin.wrong : '—',
-      bestWin ? bestWin.player + ' · ' + bestWin.year + ', Week ' + bestWin.week : 'No record yet');
-    stat(2, String(surprise.length), 'Games nobody picked correctly');
-    stat(3, String(solo.length), 'Games only one player called');
+    stat(0, most ? listJoin(leaders) : '–', most ? plural(most, 'week') + (leaders.length > 1 ? ' each' : '') : 'No completed weeks');
+    stat(1, bestWin ? bestWin.correct + '–' + bestWin.wrong : '–',
+      bestWin ? `${bestWin.player}, Week ${bestWin.week}, ${bestWin.year}` : 'No record yet');
+    stat(2, String(surprise.length), surprise.length === 1 ? 'game' : 'games');
+    stat(3, String(solo.length), solo.length === 1 ? 'game' : 'games');
 
     // Season champions
     const championBody = $('history-champions');
@@ -112,14 +116,15 @@
       const topPlayers = ranks.filter(p => (+p.correct || 0) === best);
       const played = (+ranks[0].correct || 0) + (+ranks[0].wrong || 0);
       const complete = s.year < CURRENT_YEAR && s.weeks.length === 18 && !s.excluded.length;
-      const tr = el('tr', null, complete ? 'is-champion' : '');
+      const tr = el('tr', null, complete ? 'is-lead' : '');
       const yearTh = el('th', String(s.year)); yearTh.scope = 'row'; tr.append(yearTh);
-      const who = el('td'); who.append(el('strong', topPlayers.map(p => p.player).join(' & ')));
-      who.append(el('small', complete ? '🏆 Champion' : s.year === CURRENT_YEAR
-        ? `Leader · ${s.weeks.length} weeks complete` : `Leader · partial (${s.weeks.length}/18)`, 'champ-tag'));
+      const who = el('td');
+      who.append(el('span', listJoin(topPlayers.map(p => p.player)), 'tag'), el('small', complete ? 'Champion'
+        : s.year === CURRENT_YEAR ? `Leading after ${plural(s.weeks.length, 'week')}`
+        : `Led the ${s.weeks.length} weeks on record`));
       tr.append(who);
-      const c = el('td', null, 'num');
-      c.append(el('strong', String(best)), el('small', played ? (100 * best / played).toFixed(1) + '%' : '—', 'champ-tag'));
+      const c = el('td');
+      c.append(document.createTextNode(String(best)), el('small', played ? (100 * best / played).toFixed(1) + '%' : ''));
       tr.append(c);
       championBody.append(tr);
     }
@@ -132,27 +137,28 @@
       .sort((a, b) => b.n - a.n || a.player.localeCompare(b.player)), r => r.n);
     ranked.forEach(r => {
       const tr = el('tr');
-      tr.append(el('td', r._rank, 'num rank'));
+      tr.append(el('td', r._rank, 'rank'));
       const th = el('th', r.player); th.scope = 'row'; tr.append(th);
-      tr.append(el('td', r.n, 'num'));
+      tr.append(el('td', r.n));
       lb.append(tr);
     });
     if (!ranked.length) messageRow(lb, 'No completed weeks.', 3);
 
-    // Previous weekly winners
-    const winnerBody = $('history-winners');
-    winnerBody.replaceChildren();
-    for (const w of weeks) {
-      if (!w.winners?.length) continue;
+    // Weekly winners, newest first; the button opens the rest
+    const winnerBody = $('history-winners'), more = $('winners-more');
+    const wonWeeks = weeks.filter(w => w.winners?.length);
+    const shown = view.allWinners ? wonWeeks : wonWeeks.slice(0, 12);
+    winnerBody.replaceChildren(...shown.map(w => {
       const first = w.winners[0];
       const tr = el('tr');
-      const th = el('th', w.year + ' · Wk ' + w.week); th.scope = 'row'; tr.append(th);
-      tr.append(el('td', w.winners.map(p => p.player).join(' & '), 'wrap'));
-      tr.append(el('td', (+first.correct || 0) + '–' + (+first.wrong || 0) +
-        (+first.push ? ' (' + first.push + 'P)' : ''), 'num'));
-      winnerBody.append(tr);
-    }
-    if (!winnerBody.children.length) messageRow(winnerBody, 'No completed weeks for this season.', 3);
+      const th = el('th', `Week ${w.week}, ${w.year}`); th.scope = 'row'; tr.append(th);
+      tr.append(el('td', listJoin(w.winners.map(p => p.player))));
+      tr.append(el('td', (+first.correct || 0) + '–' + (+first.wrong || 0) + (+first.push ? ` ${first.push}T` : '')));
+      return tr;
+    }));
+    if (!shown.length) messageRow(winnerBody, 'No completed weeks for this season.', 3);
+    more.hidden = shown.length === wonWeeks.length;
+    more.textContent = `Show all ${wonWeeks.length} weeks`;
 
     // Storylines (best weekly record, streaks, against the crowd, unanimous)
     const storyList = $('history-storylines');
@@ -161,7 +167,7 @@
     const perfect = allWinners.filter(w => w.wrong === 0 && w.correct >= 12);
     if (perfect.length) {
       const best = perfect.sort((a, b) => b.correct - a.correct)[0];
-      stories.push(['Perfect week', best.player + ' went ' + best.correct + '–0 in ' + best.year + ' Week ' + best.week + '.']);
+      stories.push(['Perfect week', best.player + ' went ' + best.correct + '–0 in Week ' + best.week + ' of ' + best.year + '.']);
     }
     let streak = { count: 0, player: '', year: 0, end: 0 };
     const persons = [...new Set(allWinners.map(w => w.player))];
@@ -173,28 +179,25 @@
         if (len > streak.count) streak = { count: len, player: p, year: s.year, end: week };
       }
     }
-    if (streak.count >= 2) stories.push(['Winning streak', streak.player + ' shared or won ' +
-      streak.count + ' consecutive weeks in ' + streak.year + ' (through Week ' + streak.end + ').']);
+    if (streak.count >= 2) stories.push(['Longest streak', streak.player + ' won or shared ' +
+      streak.count + ' weeks in a row in ' + streak.year + ', through Week ' + streak.end + '.']);
     const loneCounts = new Map();
     for (const g of solo) if (g.lone_correct) loneCounts.set(g.lone_correct, (loneCounts.get(g.lone_correct) || 0) + 1);
     if (loneCounts.size) {
       const [player, count] = [...loneCounts].sort((a, b) => b[1] - a[1])[0];
-      stories.push(['Against the crowd', player + ' was the only correct picker ' + count + (count === 1 ? ' time.' : ' times.')]);
+      stories.push(['Against the crowd', player + ' has been the only one right ' + plural(count, 'time') + '.']);
     }
-    stories.push(['Unanimous', unanimous.length + ' games were unanimous correct picks across the chosen completed weeks.']);
-    stories.push(['Weekly-win leaders', (most ? leaders.join(' & ') + ' (' + most + ' each)' : 'not available') + '.']);
+    stories.push(['Everyone right', 'The whole league picked the winner in ' + plural(unanimous.length, 'game') + '.']);
     stories.forEach(([k, v]) => { const li = el('li'); li.append(el('strong', k + ': '), document.createTextNode(v)); storyList.append(li); });
 
     const gameList = (id, values, kind) => {
       const list = $(id);
       list.replaceChildren();
-      for (const g of values.slice().sort((a, b) => b.year - a.year || b.week - a.week || b.game - a.game).slice(0, 12)) {
+      for (const g of values.slice().sort((a, b) => b.year - a.year || b.week - a.week || b.game - a.game).slice(0, 8)) {
         const li = el('li');
-        li.append(el('strong', g.winner));
-        li.append(document.createTextNode(' beat the league · ' + g.year + ' Week ' + g.week));
-        li.append(el('span', g.away + ' vs ' + g.home + ' · ' +
-          (kind === 'solo' ? g.lone_correct + ' was the lone correct picker'
-            : '0 of ' + g.picked + ' correctly picked the winner'), 'history-game-note'));
+        const loser = g.winner === g.away ? g.home : g.away;
+        li.append(el('strong', kind === 'solo' && g.lone_correct ? `${g.lone_correct} had the ${nick(g.winner)}` : g.winner));
+        li.append(el('span', `Beat ${NFL.city(loser)} in Week ${g.week}, ${g.year}`));
         list.append(li);
       }
       if (!list.children.length) list.append(el('li', 'No matching completed games.'));
@@ -203,14 +206,10 @@
     gameList('history-lone-picks', solo, 'solo');
 
     const missing = selected.filter(s => s.year < CURRENT_YEAR && s.weeks.length < 18)
-      .map(s => s.year + ' (' + s.weeks.length + '/18 weeks)');
-    $('history-footnote').textContent = weeks.length + ' completed weeks, ' + games.length +
-      ' archived matchups included. NFL ties count as pushes. Shared wins count for each player.' +
-      (missing.length ? ' Partial historical seasons: ' + missing.join(', ') +
-        '; their season leaders are not confirmed champions.' : '') +
-      ' Current ' + CURRENT_YEAR + ' results count completed weeks only.';
-    $('history-sub').textContent = 'Archived NFL league picks from 2023 onward · ' +
-      weeks.length + ' completed weeks' + (filter.value === 'all' ? ' across all seasons.' : ' in ' + filter.value + '.');
+      .map(s => `${s.year} has ${s.weeks.length} of 18 weeks on record, so its leader isn’t a confirmed champion.`);
+    $('history-footnote').textContent = ['Only completed weeks count here. NFL ties are a push.', ...missing].join(' ');
+    $('history-sub').textContent = `${plural(weeks.length, 'completed week')} and ${games.length} games ` +
+      (filter.value === 'all' ? `since ${Math.min(...seasons.map(s => s.year))}.` : `in ${filter.value}.`);
   }
 
   NFL.start({
@@ -221,12 +220,12 @@
       const upd = $('league-updated');
       if (upd && d.history && d.history.updated_at) {
         const t = new Date(d.history.updated_at);
-        upd.textContent = 'Current season archived automatically · last archive ' +
-          t.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET';
+        upd.textContent = 'This season’s completed weeks last added ' +
+          t.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET.';
       }
     },
     renderError() {
-      $('history-sub').textContent = 'League history is temporarily unavailable. Retrying automatically.';
+      $('history-sub').textContent = 'The archive isn’t loading right now. Trying again shortly.';
     }
   });
 })();
