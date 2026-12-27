@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Games · NFL Picks League</title>
-  <meta name="description" content="This week's NFL matchups, scores, revealed league picks, and consensus.">
-  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Who had who: every finished game with the league lined up behind each team, plus live scores.">
+  <meta name="theme-color" content="#114a2d" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b2d1c" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Games · NFL Picks League">
-  <meta property="og:description" content="This week's NFL matchups, scores, revealed league picks, and consensus.">
+  <meta property="og:description" content="Who had who: every finished game with the league lined up behind each team, plus live scores.">
   <meta property="og:url" content="https://nfl.jerrykensinger.com/games/">
   <meta property="og:image" content="https://jerrykensinger.com/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -18,8 +18,8 @@
   <link rel="apple-touch-icon" href="https://jerrykensinger.com/apple-touch-icon.png">
   <link rel="manifest" href="https://jerrykensinger.com/site.webmanifest">
   <script>try{var t=localStorage.getItem('jk-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}catch(e){}</script>
-  <link rel="stylesheet" href="https://jerrykensinger.com/style.css">
-  <link rel="stylesheet" href="/assets/league.css?v=20261024-app">
+  <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/league.css?v=20261227-field">
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-EJ8CPRPSRB"></script>
   <script>
@@ -32,44 +32,59 @@
 <body data-page="games">
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <header class="league-topbar">
-    <a class="league-brand" href="/"><span aria-hidden="true">🏈</span> NFL Picks League</a>
-    <nav class="league-nav" aria-label="League pages">
-      <a href="/"><span class="nav-ico" aria-hidden="true">⌂</span><span>Home</span></a>
-      <a href="/games/" aria-current="page"><span class="nav-ico" aria-hidden="true">🏈</span><span>Games</span></a>
-      <a href="/standings/"><span class="nav-ico" aria-hidden="true">🏆</span><span>Standings</span></a>
-      <a href="/history/"><span class="nav-ico" aria-hidden="true">📊</span><span>History</span></a>
-    </nav>
-    <button class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme">
-      <span class="theme-icon" aria-hidden="true">◐</span>
-    </button>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="/">NFL Picks League</a>
+      <nav class="mainnav" aria-label="League pages">
+        <a href="/">Home</a>
+        <a href="/games/" aria-current="page">Games</a>
+        <a href="/standings/">Standings</a>
+        <a href="/history/">History</a>
+      </nav>
+      <button class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"></path></svg>
+      </button>
+    </div>
   </header>
 
-  <main id="main" class="league section">
-    <p class="eyebrow" id="league-eyebrow">NFL Picks League</p>
-    <div class="league-title"><div><h1><span data-week>This week</span> games</h1><p id="games-sub">Loading the current schedule…</p></div><span class="league-badge" id="league-badge">Loading results…</span></div>
-    <div class="games-toolbar">
-      <p class="league-updated" id="league-updated">Loading live league data…</p>
-      <div class="view-switch" role="group" aria-label="Games layout">
-        <button type="button" data-view="cards" aria-pressed="true">Card view</button>
-        <button type="button" data-view="grid" aria-pressed="false">Full grid</button>
+  <main id="main">
+    <div class="band">
+      <div class="wrap band-in">
+        <h1>Who had who</h1>
+        <p class="band-sub" id="games-sub">Loading this week’s games…</p>
       </div>
     </div>
-    <div id="game-cards" class="game-cards" aria-busy="true" aria-live="polite">
-      <div class="game-card skeleton" aria-hidden="true"></div>
-      <div class="game-card skeleton" aria-hidden="true"></div>
-      <div class="game-card skeleton" aria-hidden="true"></div>
-      <div class="game-card skeleton" aria-hidden="true"></div>
+    <div class="wrap body">
+      <section id="live-section" aria-labelledby="live-title" hidden>
+        <h2 id="live-title">On now</h2>
+        <p class="sub">Picks show once each game is final.</p>
+        <div class="score-cols" id="live-list"></div>
+      </section>
+      <section id="final-section" aria-labelledby="final-title">
+        <div class="head-row">
+          <h2 id="final-title">Final</h2>
+          <div class="switch" role="group" aria-label="Layout">
+            <button type="button" data-view="cards" aria-pressed="true">Line-ups</button>
+            <button type="button" data-view="grid" aria-pressed="false">Full grid</button>
+          </div>
+        </div>
+        <div class="lineups" id="game-cards"><p class="empty">Loading…</p></div>
+        <div id="game-grid">
+          <div class="scroll" tabindex="0" role="region" aria-label="Every player’s picks for finished games"><table class="grid-table"><caption class="sr-only">Finished games and every player’s picks</caption><thead><tr id="games-head"></tr></thead><tbody id="games-body"></tbody></table></div>
+        </div>
+      </section>
+      <section id="later-section" aria-labelledby="later-title" hidden>
+        <h2 id="later-title">Still to come</h2>
+        <p class="sub" id="later-sub"></p>
+        <div class="score-cols" id="later-list"></div>
+      </section>
+      <p class="note">NFL ties are a push: nobody’s pick counts as right or wrong.</p>
+      <p class="updated" id="league-updated">Loading live league data…</p>
     </div>
-    <section id="game-grid" aria-label="All picks grid">
-      <div class="league-scroll" tabindex="0" role="region" aria-label="Game results and picks"><table><caption class="sr-only">Game results and every player's revealed picks</caption><thead><tr id="games-head"><th scope="col">Game</th><th scope="col">Away</th><th scope="col">Score</th><th scope="col">Home</th><th scope="col">Score</th><th scope="col">Winner / kickoff</th></tr></thead><tbody id="games-body"><tr><td colspan="6">Loading live data…</td></tr></tbody></table></div>
-    </section>
-    <p class="league-note">A game’s picks are revealed once every player has picked that matchup, or once it kicks off — each game on its own. League consensus counts revealed picks only. ✓ correct · ✕ incorrect · NFL ties are pushes.</p>
   </main>
 
-  <noscript><p class="league-note section">Enable JavaScript to see current picks, results, and standings.</p></noscript>
-  <script src="https://jerrykensinger.com/script.js"></script>
-  <script src="/assets/league-core.js?v=20261024-app"></script>
-  <script src="/assets/games.js?v=20261024-app"></script>
+  <noscript><p class="wrap note">Turn on JavaScript to see picks, results and standings.</p></noscript>
+  <script src="/assets/league-core.js?v=20261227-field"></script>
+  <script src="/assets/games.js?v=20261227-field"></script>
 </body>
 </html>
